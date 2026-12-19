@@ -1,0 +1,6 @@
+/build/
+/out/
+*.user
+.vs/
+docs
+extern/_CommonLibSSE-NG_old_v630/
