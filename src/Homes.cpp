@@ -1,6 +1,7 @@
 #include "Homes.h"
 
 #include "Children.h"
+#include "Strings.h"
 
 #include <fstream>
 #include <mutex>
@@ -390,6 +391,7 @@ namespace HUA::Homes
 
     void OnData()
     {
+        Strings::Load();
         auto* data  = RE::TESDataHandler::GetSingleton();
         g_adoption  = data->LookupForm<RE::TESQuest>(0x42B4, kHearthfire);
         auto* topic = data->LookupForm<RE::TESTopic>(kHomeTopic, kHearthfire);
@@ -410,13 +412,18 @@ namespace HUA::Homes
         g_spouseFree->value = 0.0f;
         g_orphanage = data->LookupForm<RE::TESQuest>(0x4286, kHearthfire);
         g_marriage  = data->LookupForm<RE::TESQuest>(0x21382, kSkyrim);
-        topic->fullName = "I have a home for you.";
-        if (auto* move = data->LookupForm<RE::TESTopic>(0x3D01, kHearthfire)) move->fullName = "It's time for you to move.";
-        if (auto* move = data->LookupForm<RE::TESTopic>(kMoveTopic, kHearthfire)) move->fullName = "I have a different home for you.";
-        if (auto* line = data->LookupForm<RE::TESTopic>(kOrphanageTopic, kHearthfire)) line->fullName = "In one of my homes.";
-        if (auto* line = data->LookupForm<RE::TESTopic>(0xC57EE, kSkyrim)) line->fullName = "I'd like you to move somewhere else.";
-        if (auto* line = data->LookupForm<RE::TESTopic>(kSpouseTopic, kHearthfire)) line->fullName = "I have a different home for you.";
-        if (auto* line = data->LookupForm<RE::TESTopic>(kWeddingTopic, kHearthfire)) line->fullName = "I have a home for us.";
+        const auto say = [&](RE::FormID a_topic, const char* a_key, std::string_view a_file = kHearthfire) {
+            auto*      line = data->LookupForm<RE::TESTopic>(a_topic, a_file);
+            const auto text = Strings::Get(a_key);
+            if (line && !text.empty()) line->fullName = text;
+        };
+        say(kHomeTopic, "$HUA_HomeForChild");
+        say(0x3D01, "$HUA_TimeToMove");
+        say(kMoveTopic, "$HUA_NewHomeForChild");
+        say(kOrphanageTopic, "$HUA_InOneOfMyHomes");
+        say(0xC57EE, "$HUA_MoveSomewhereElse", kSkyrim);
+        say(kSpouseTopic, "$HUA_NewHomeForSpouse");
+        say(kWeddingTopic, "$HUA_HomeForUs");
 
         if (auto* scheduler = data->LookupForm<RE::TESQuest>(0x401C, kHearthfire)) {
             for (auto* alias : scheduler->aliases) {
@@ -624,6 +631,8 @@ namespace HUA::Homes
         }
     }
 
+    RE::FormID SpouseHome() { return g_spouseHome; }
+
     bool IsSpouseInfo(RE::FormID a_info)
     {
         static const auto move    = Form(0xD9B);
@@ -736,6 +745,7 @@ namespace HUA::Homes
         a_vm->RegisterFunction("SetChosenHome", kScript, SetChosenHome);
         a_vm->RegisterFunction("EndConversation", kScript, EndConversation);
         Children::RegisterPapyrus(a_vm);
+        Strings::RegisterPapyrus(a_vm);
         return true;
     }
 

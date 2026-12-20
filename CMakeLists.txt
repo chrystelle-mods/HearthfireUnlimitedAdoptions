@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     HearthfireUnlimitedAdoptions
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Unlimited Hearthfire adoptions."
     LANGUAGES CXX)
 
@@ -15,7 +15,7 @@ set(COMMONLIB_DIR "D:/Development/CommonLibSSE-NG" CACHE PATH "CommonLibSSE-NG v
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${COMMONLIB_DIR}" CommonLibSSE EXCLUDE_FROM_ALL)
 
-add_library(${PROJECT_NAME} SHARED src/main.cpp src/Dialogue.cpp src/Homes.cpp src/Children.cpp)
+add_library(${PROJECT_NAME} SHARED src/main.cpp src/Dialogue.cpp src/Homes.cpp src/Children.cpp src/Strings.cpp)
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 target_compile_options(${PROJECT_NAME} PRIVATE /Zc:preprocessor)

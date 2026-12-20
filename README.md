@@ -101,7 +101,7 @@ EndIf
 
 ## SKSE plugins
 
-`HearthfireUnlimitedAdoptions.dll` exports two functions, available through `GetProcAddress`:
+`HearthfireUnlimitedAdoptions.dll` exports three functions, available through `GetProcAddress`:
 
 ```cpp
 // Writes up to a_max FormIDs to a_out and returns the number of adopted children. a_out may be null.
@@ -109,6 +109,9 @@ extern "C" std::uint32_t HUA_GetChildren(RE::FormID* a_out, std::uint32_t a_max)
 
 // Returns the FormID of the child's home (a BGSLocation), or 0 if the child is not adopted.
 extern "C" RE::FormID HUA_GetChildHome(RE::FormID a_child);
+
+// Returns the FormID of the home (a BGSLocation) the player chose for the spouse, or 0 if none was chosen through this mod.
+extern "C" RE::FormID HUA_GetSpouseHome();
 ```
 
 ## Building

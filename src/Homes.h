@@ -19,6 +19,7 @@ namespace HUA::Homes
     RE::TESObjectREFR*      ArrivalAt(RE::FormID a_location);
     RE::TESObjectCELL*      CellOf(RE::FormID a_location);
     RE::FormID              FamilyHome();
+    RE::FormID              SpouseHome();
     bool                    ReopenAdoptions();
 
     bool RegisterPapyrus(RE::BSScript::IVirtualMachine* a_vm);

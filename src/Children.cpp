@@ -81,6 +81,7 @@ namespace HUA::Children
         RE::BGSLocation*                     g_playerAt = nullptr;
         RE::FormID                           g_visiting = 0;
         bool                                 g_chestShown = false;
+        int                                  g_counted = 0;
 
         template <class T>
         T* Form(RE::FormID a_id, std::string_view a_file = kHearthfire)
@@ -442,7 +443,8 @@ namespace HUA::Children
             static std::mt19937 random{ std::random_device{}() };
             std::ranges::shuffle(there, random);
             auto*      home  = RE::TESForm::LookupByID<RE::BGSLocation>(a_home);
-            RE::Actor* child = there.front();
+            RE::Actor* child   = there.front();
+            RE::Actor* sibling = there.size() > 1 ? there[1] : nullptr;
             if (family) {
                 const auto sibling = std::ranges::find_if(there, [&](const auto* a_actor) { return a_actor != first; });
                 child              = sibling != there.end() ? *sibling : nullptr;
@@ -450,7 +452,7 @@ namespace HUA::Children
             const bool chest = family && !g_chestShown && !Homes::Refs(a_home, 0x425D).empty();
             g_chestShown     = g_chestShown || chest;
             logger::info("Back at {}: {} ({} there).", home->GetName(), chest ? "the chest" : family ? "a family event" : child->GetDisplayFullName(), there.size());
-            Script("ComeHome", static_cast<RE::BGSLocation*>(home), static_cast<RE::Actor*>(child), static_cast<bool>(family), static_cast<bool>(chest));
+            Script("ComeHome", static_cast<RE::BGSLocation*>(home), static_cast<RE::Actor*>(child), static_cast<RE::Actor*>(sibling), static_cast<bool>(family), static_cast<bool>(chest));
         }
 
         void PlayerAt(RE::BGSLocation* a_location, float a_now)
@@ -625,6 +627,12 @@ namespace HUA::Children
             Script("FirstChildMoved", RE::TESForm::LookupByID<RE::BGSLocation>(child->home));
         }
         PlayerAt(player->GetCurrentLocation(), now);
+
+        const int count = g_children.size() > 1 ? 2 : static_cast<int>(g_children.size());
+        if (count > 0 && count != g_counted) {
+            g_counted = count;
+            Script("SetChildCount", static_cast<int>(count));
+        }
     }
 
     void RegisterPapyrus(RE::BSScript::IVirtualMachine* a_vm)
@@ -679,6 +687,7 @@ namespace HUA::Children
         g_playerAt  = nullptr;
         g_visiting  = 0;
         g_chestShown = false;
+        g_counted = 0;
         g_sent.clear();
         g_children.clear();
     }
@@ -692,4 +701,9 @@ extern "C" DLLEXPORT std::uint32_t HUA_GetChildren(RE::FormID* a_out, std::uint3
 extern "C" DLLEXPORT RE::FormID HUA_GetChildHome(RE::FormID a_child)
 {
     return HUA::Children::HomeOf(a_child);
+}
+
+extern "C" DLLEXPORT RE::FormID HUA_GetSpouseHome()
+{
+    return HUA::Homes::SpouseHome();
 }

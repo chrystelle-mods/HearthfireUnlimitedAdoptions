@@ -28,7 +28,7 @@ functions. The table lists the public ones; everything else in the script is int
 | Move the spouse | `MoveSpouse(spouse, home)`, check with `CanSpouseLiveIn(home)` |
 | Does a home have a free child bed? | `IsHomeFree(home)` |
 | React to an adoption or move | mod events `HUA_ChildAdopted`, `HUA_ChildMoved` (sender = child, string = name of the home) |
-| From C++ | exports `HUA_GetChildren`, `HUA_GetChildHome` (by `GetProcAddress`) |
+| From C++ | exports `HUA_GetChildren`, `HUA_GetChildHome`, `HUA_GetSpouseHome` (by `GetProcAddress`) |
 
 ```papyrus
 Function GiveBabyAHome()

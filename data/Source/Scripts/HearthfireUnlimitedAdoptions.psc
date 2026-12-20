@@ -9,7 +9,7 @@ EndFunction
 
 bool Function StartAdoption() global
 	If GetHomeEntries().Length == 0
-		Debug.Notification("You need a house with an available child's bed")
+		Debug.Notification(GetText("$HUA_NoFreeBed", "", ""))
 		Return False
 	EndIf
 	Location home = PickHome(GetHomeEntries())
@@ -31,7 +31,7 @@ bool Function FinishAdoption(Actor child) global
 		child.MoveTo(GetHomeMarker(home))
 	EndIf
 	child.EvaluatePackage()
-	Debug.Notification(child.GetDisplayName() + " is living at " + home.GetName())
+	Debug.Notification(GetText("$HUA_IsLivingAt", child.GetDisplayName(), home.GetName()))
 	Return True
 EndFunction
 
@@ -58,6 +58,7 @@ Location Function GetChildHome(Actor child) global native
 ObjectReference Function GetChildBed(Actor child) global native
 Actor[] Function GetChildren() global native
 
+string Function GetText(string textKey, string first, string second) global native
 string[] Function GetHomeEntries() global native
 string[] Function GetNewHomeEntries(Actor child) global native
 Location Function GetHomeLocation(int index) global native
@@ -199,6 +200,10 @@ Function RegisterHome(Location home) global
 	EndIf
 EndFunction
 
+Function SetChildCount(int count) global
+	GetAdoption().numChildrenAdopted = count
+EndFunction
+
 Function FirstChildMoved(Location home) global
 	BYOHRelationshipAdoptionScript adoption = GetAdoption()
 	Quest scheduler = adoption.BYOHRelationshipAdoptionScheduler
@@ -226,8 +231,9 @@ Function FirstChildMoved(Location home) global
 	PlayerAtHome(home, GetHomeSurroundings(home))
 EndFunction
 
-Function ComeHome(Location home, Actor child, bool familyHome, bool showChest) global
+Function ComeHome(Location home, Actor child, Actor sibling, bool familyHome, bool showChest) global
 	BYOHRelationshipAdoptionScript adoption = GetAdoption()
+	StopFamilyLifeScene()
 	Form gold = Game.GetFormFromFile(0xF, "Skyrim.esm")
 	If adoption.GiftStoredValueChild1 > 0 && adoption.Child1.GetActorRef()
 		adoption.Child1.GetActorRef().AddItem(gold, adoption.GiftStoredValueChild1)
@@ -246,7 +252,11 @@ Function ComeHome(Location home, Actor child, bool familyHome, bool showChest) g
 			FillSlot(adoption.Child2, child)
 			RejoinFamily()
 		EndIf
-		StartEvent(adoption, child, Utility.RandomInt(10, 13))
+		int number = PickEvent(home, child, sibling)
+		StartEvent(adoption, child, number)
+		If number == 17
+			(GetFamilyLifeForm(0x90E) as Scene).Start()
+		EndIf
 		Return
 	EndIf
 	BYOHRelationshipAdoptionSc scheduler = adoption.BYOHRelationshipAdoptionScheduler as BYOHRelationshipAdoptionSc
@@ -268,9 +278,77 @@ Function ComeHome(Location home, Actor child, bool familyHome, bool showChest) g
 	If showChest
 		adoption.BlockGames(adoption.Child1.GetActorRef())
 		StartEvent(adoption, adoption.Child1.GetActorRef(), 3)
+	ElseIf IsTattlingOpen()
+		If !child
+			child = adoption.Child1.GetActorRef()
+		EndIf
+		StartEvent(adoption, child, Utility.RandomInt(10, 13))
 	Else
 		adoption.ReadyForcegreetEvent()
 	EndIf
+EndFunction
+
+Form Function GetFamilyLifeForm(int id) global
+	If !Game.IsPluginInstalled("IDE Hearthfire.esp")
+		Return None
+	EndIf
+	Return Game.GetFormFromFile(id, "IDE Hearthfire.esp")
+EndFunction
+
+bool Function IsTattlingOpen() global
+	GlobalVariable tattling = GetFamilyLifeForm(0xA56) as GlobalVariable
+	Return tattling && tattling.GetValueInt() == 1
+EndFunction
+
+Function StopFamilyLifeScene() global
+	Scene banter = GetFamilyLifeForm(0x90E) as Scene
+	If banter && banter.IsPlaying()
+		banter.Stop()
+		Utility.Wait(1)
+	EndIf
+EndFunction
+
+bool Function HasChildVoice(Actor child) global
+	VoiceType voice = child.GetActorBase().GetVoiceType()
+	Return voice == Game.GetFormFromFile(0x13AE8, "Skyrim.esm") || voice == Game.GetFormFromFile(0x13AE9, "Skyrim.esm")
+EndFunction
+
+bool Function AreBothIn(Actor child, Actor sibling, Faction group) global
+	Return child.IsInFaction(group) && sibling.IsInFaction(group)
+EndFunction
+
+int Function PickEvent(Location home, Actor child, Actor sibling) global
+	int number = Utility.RandomInt(10, 13)
+	Quest familyLife = GetFamilyLifeForm(0x800) as Quest
+	If !familyLife || !familyLife.IsRunning() || IsTattlingOpen() || !HasChildVoice(child)
+		Return number
+	EndIf
+	If !home.HasKeyword(Game.GetFormFromFile(0xFC1A3, "Skyrim.esm") as Keyword) || Utility.RandomInt(1, 10) <= 2
+		Return number
+	EndIf
+	bool pair = sibling && HasChildVoice(sibling)
+	FillSlot(familyLife.GetAlias(26) as ReferenceAlias, child)
+	If pair
+		FillSlot(familyLife.GetAlias(27) as ReferenceAlias, sibling)
+		number = Utility.RandomInt(14, 17)
+	Else
+		number = Utility.RandomInt(14, 15)
+	EndIf
+	If number == 15
+		GlobalVariable questions = GetFamilyLifeForm(0xB3F) as GlobalVariable
+		int left = questions.GetValueInt()
+		If left > 1
+			questions.SetValueInt(left - 1)
+			number = Utility.RandomInt(10, 14)
+		ElseIf left == 1
+			questions.SetValueInt(3)
+		EndIf
+	ElseIf number == 16
+		If AreBothIn(child, sibling, GetFamilyLifeForm(0x805) as Faction) || AreBothIn(child, sibling, GetFamilyLifeForm(0x806) as Faction)
+			number = 17
+		EndIf
+	EndIf
+	Return number
 EndFunction
 
 Function ReopenAdoptions() global

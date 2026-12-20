@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/vcpkg.schema.json",
   "name": "hearthfire-unlimited-adoptions",
-  "version-string": "1.0.0",
+  "version-string": "1.1.0",
   "description": "Unlimited Hearthfire adoptions.",
   "builtin-baseline": "fc3f61366102c1f0d4547c06d03c523bb18c13a7",
   "dependencies": [
