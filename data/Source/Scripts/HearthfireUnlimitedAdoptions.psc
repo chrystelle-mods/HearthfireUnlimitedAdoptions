@@ -273,6 +273,24 @@ Function ComeHome(Location home, Actor child, bool familyHome, bool showChest) g
 	EndIf
 EndFunction
 
+Function ReopenAdoptions() global
+	BYOHRelationshipAdoptableScript adoptable = Game.GetFormFromFile(0x4291, "HearthFires.esm") as BYOHRelationshipAdoptableScript
+	BYOHRelationshipAdoptableOrphanageSc orphanage = adoptable.BYOHRelationshipAdoptableOrphanage as BYOHRelationshipAdoptableOrphanageSc
+	If (orphanage as Quest).IsRunning()
+		If (orphanage.ConstanceMichelRef as Actor).IsDead()
+			orphanage.OnUpdateGameTime()
+		ElseIf (orphanage as Quest).GetStage() >= 100
+			orphanage.EnableOrphanageAdoptions()
+		EndIf
+	EndIf
+	BYOHRelationshipAdoptableUrchinScript urchins = adoptable.BYOHRelationshipAdoptableUrchins as BYOHRelationshipAdoptableUrchinScript
+	Actor sofie = urchins.Sofie.GetActorRef()
+	If sofie && sofie.GetActorValue("Variable07") == 1 && sofie.GetFactionRank(adoptable.BYOHRelationshipAdoptableFaction) < 0
+		sofie.SetFactionRank(adoptable.BYOHRelationshipAdoptableFaction, 2)
+	EndIf
+	adoptable.OnUpdateGameTime()
+EndFunction
+
 Function StartEvent(BYOHRelationshipAdoptionScript adoption, Actor child, int number) global
 	adoption.StopGames()
 	adoption.ForcegreetEventReady = True

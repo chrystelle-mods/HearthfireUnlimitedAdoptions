@@ -159,6 +159,17 @@ namespace HUA::Homes
             return true;
         }
 
+        RE::FormID CreationHome(int a_number)
+        {
+            constexpr int kFirst = 101;
+            RE::BSTSmartPointer<RE::BSScript::Object> script;
+            const auto* homes = ScriptVariable(RE::TESForm::LookupByID<RE::TESQuest>(Form(0xDDB)), "CCHouseQuestScript", "CCHouseInteriorLocs", script);
+            const auto  list  = homes && homes->IsArray() ? homes->GetArray() : nullptr;
+            if (!list || a_number < kFirst || static_cast<std::uint32_t>(a_number - kFirst) >= list->size()) return 0;
+            const auto* home = (*list)[a_number - kFirst].Unpack<RE::BGSLocation*>();
+            return home ? home->GetFormID() : 0;
+        }
+
         int Number(RE::FormID a_location)
         {
             for (int i = 1; i <= 8; ++i) {
@@ -666,7 +677,43 @@ namespace HUA::Homes
         RE::BSTSmartPointer<RE::BSScript::Object> script;
         const auto* value = ScriptVariable(g_adoption, "BYOHRelationshipAdoptionScript", "::newHome_var", script);
         const int   home  = value && value->IsInt() ? value->GetSInt() : 0;
-        return home == kOurHome ? g_chosen : VanillaHome(home);
+        if (const auto vanilla = VanillaHome(home)) return vanilla;
+        if (home == kOurHome && g_chosen) return g_chosen;
+        const auto location = CreationHome(home);
+        return Find(location) ? location : 0;
+    }
+
+    bool ReopenAdoptions()
+    {
+        using Flag = RE::QUEST_STAGE_DATA::Flag;
+        constexpr std::uint16_t kClosed = 255;
+        constexpr std::uint8_t  kDone   = 1;
+        if (!g_adoptable || g_adoptable->GetCurrentStageID() != kClosed) return false;
+        for (auto* quest : { g_adoptable, g_orphanage }) {
+            if (!quest || quest->GetCurrentStageID() != kClosed) continue;
+            std::uint16_t last = 0;
+            const auto visit = [&](RE::TESQuestStage& a_stage) {
+                const auto flags = a_stage.data.flags.underlying();
+                if (!(flags & kDone)) return;
+                if (a_stage.data.index == kClosed) {
+                    a_stage.data.flags = static_cast<Flag>(flags & ~kDone);
+                } else {
+                    last = std::max<std::uint16_t>(last, a_stage.data.index);
+                }
+            };
+            if (quest->executedStages) {
+                for (auto& stage : *quest->executedStages) visit(stage);
+            }
+            if (quest->waitingStages) {
+                for (auto* stage : *quest->waitingStages) {
+                    if (stage) visit(*stage);
+                }
+            }
+            quest->currentStage = last;
+            quest->AddChange(RE::TESQuest::ChangeFlags::kQuestStages);
+            logger::info("{} is open again, at stage {}.", quest->GetFormEditorID(), last);
+        }
+        return true;
     }
 
     bool RegisterPapyrus(RE::BSScript::IVirtualMachine* a_vm)

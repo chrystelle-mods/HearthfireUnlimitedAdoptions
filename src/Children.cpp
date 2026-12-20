@@ -552,6 +552,7 @@ namespace HUA::Children
             }
         }
         g_playing = true;
+        if (Homes::ReopenAdoptions()) Script("ReopenAdoptions");
         Tick();
     }
 
