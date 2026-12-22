@@ -39,7 +39,7 @@ namespace
 
 extern "C" DLLEXPORT constinit auto SKSEPlugin_Version = []() {
     SKSE::PluginVersionData v;
-    v.PluginVersion(REL::Version("1.1.0.0"sv));
+    v.PluginVersion(REL::Version("1.1.1.0"sv));
     v.PluginName("HearthfireUnlimitedAdoptions");
     v.UsesAddressLibrary();
     v.UsesNoStructs();

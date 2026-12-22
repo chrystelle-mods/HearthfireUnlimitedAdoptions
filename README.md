@@ -113,10 +113,3 @@ extern "C" RE::FormID HUA_GetChildHome(RE::FormID a_child);
 // Returns the FormID of the home (a BGSLocation) the player chose for the spouse, or 0 if none was chosen through this mod.
 extern "C" RE::FormID HUA_GetSpouseHome();
 ```
-
-## Building
-
-`build.ps1` builds the DLL with Visual Studio 2022, CMake, Ninja and vcpkg, using CommonLibSSE-NG 8.4.0. The paths to the
-tools, CommonLibSSE-NG and the output folder are set in `build.ps1` and `CMakeLists.txt`.
-
-The Papyrus sources in `data/Source/Scripts` compile against the vanilla, SKSE and UIExtensions sources.

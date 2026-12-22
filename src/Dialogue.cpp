@@ -12,6 +12,7 @@ namespace HUA::Dialogue
         constexpr auto kHearthfire = "HearthFires.esm"sv;
 
         RE::TESQuest*                          g_quest = nullptr;
+        RE::TESQuest*                          g_familyLife = nullptr;
         RE::TESFaction*                        g_children = nullptr;
         std::unordered_set<std::uint32_t>      g_aliases;
         std::size_t                            g_changed = 0;
@@ -88,6 +89,17 @@ namespace HUA::Dialogue
             return nullptr;
         }
 
+        const char* EventChildName(const char* a_alias)
+        {
+            if (_stricmp(a_alias, "EventChild1") != 0 && _stricmp(a_alias, "EventChild2") != 0) return nullptr;
+            for (auto* alias : g_familyLife->aliases) {
+                if (!alias || _stricmp(alias->aliasName.c_str(), a_alias) != 0) continue;
+                auto ref = g_familyLife->GetAliasedRef(alias->aliasID).get();
+                return ref ? NameOf(ref.get()) : nullptr;
+            }
+            return nullptr;
+        }
+
         struct ResolveAlias
         {
             struct Context
@@ -102,6 +114,13 @@ namespace HUA::Dialogue
                 if (a_context && g_quest && a_context->quest == g_quest && a_alias && IsChildAlias(a_alias) &&
                     (!a_sub || _stricmp(a_sub, "ShortName") == 0)) {
                     if (const char* name = NameFor(a_alias); name && name[0]) {
+                        logger::info("<Alias{}{}={}> -> {}", a_sub ? "." : "", a_sub ? a_sub : "", a_alias, name);
+                        return name;
+                    }
+                }
+                if (a_context && g_familyLife && a_context->quest == g_familyLife && a_alias &&
+                    (!a_sub || _stricmp(a_sub, "ShortName") == 0)) {
+                    if (const char* name = EventChildName(a_alias); name && name[0]) {
                         logger::info("<Alias{}{}={}> -> {}", a_sub ? "." : "", a_sub ? a_sub : "", a_alias, name);
                         return name;
                     }
@@ -211,7 +230,8 @@ namespace HUA::Dialogue
             if (alias && IsChildAlias(alias->aliasName.c_str())) g_aliases.insert(alias->aliasID);
         }
         g_quest = quest;
-        logger::info("{} child aliases.", g_aliases.size());
+        g_familyLife = data->LookupForm<RE::TESQuest>(0x800, "IDE Hearthfire.esp"sv);
+        logger::info("{} child aliases.{}", g_aliases.size(), g_familyLife ? " Family Life found." : "");
         Sweep();
         RE::UI::GetSingleton()->AddEventSink<RE::MenuOpenCloseEvent>(MenuSink::Get());
         RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESTopicInfoEvent>(LineSink::Get());

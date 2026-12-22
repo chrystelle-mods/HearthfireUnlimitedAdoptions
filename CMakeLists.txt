@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     HearthfireUnlimitedAdoptions
-    VERSION 1.1.0
+    VERSION 1.1.1
     DESCRIPTION "Unlimited Hearthfire adoptions."
     LANGUAGES CXX)
 
@@ -10,8 +10,8 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_definitions(SKYRIM)
 
-# CommonLibSSE-NG v8.4.0 (alandtse/CommonLibVR), from the shared checkout.
-set(COMMONLIB_DIR "D:/Development/CommonLibSSE-NG" CACHE PATH "CommonLibSSE-NG v8.4.0 source")
+# CommonLibSSE-NG (alandtse/CommonLibVR), from the shared checkout.
+set(COMMONLIB_DIR "D:/Development/CommonLibSSE-NG" CACHE PATH "CommonLibSSE-NG source")
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${COMMONLIB_DIR}" CommonLibSSE EXCLUDE_FROM_ALL)
 
