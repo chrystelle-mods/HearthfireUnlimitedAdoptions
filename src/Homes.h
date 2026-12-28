@@ -22,6 +22,18 @@ namespace HUA::Homes
     RE::FormID              SpouseHome();
     bool                    ReopenAdoptions();
 
+    struct Row
+    {
+        RE::FormID  location;
+        std::string name;
+        int         beds;
+        int         taken;
+        bool        hidden;
+    };
+    std::string      ScanCell();
+    std::vector<Row> Rows();
+    bool             Hide(RE::FormID a_location, bool a_hide);
+
     bool RegisterPapyrus(RE::BSScript::IVirtualMachine* a_vm);
     void Save(SKSE::SerializationInterface* a_out);
     void Load(SKSE::SerializationInterface* a_in);

@@ -1,6 +1,7 @@
 #include "Children.h"
 #include "Dialogue.h"
 #include "Homes.h"
+#include "Menu.h"
 
 namespace
 {
@@ -24,6 +25,7 @@ namespace
             HUA::Dialogue::OnData();
             HUA::Homes::OnData();
             HUA::Children::OnData();
+            HUA::Menu::Register();
             break;
         case SKSE::MessagingInterface::kPostLoadGame:
         case SKSE::MessagingInterface::kNewGame:
@@ -39,7 +41,7 @@ namespace
 
 extern "C" DLLEXPORT constinit auto SKSEPlugin_Version = []() {
     SKSE::PluginVersionData v;
-    v.PluginVersion(REL::Version("1.1.1.0"sv));
+    v.PluginVersion(REL::Version("1.2.0.0"sv));
     v.PluginName("HearthfireUnlimitedAdoptions");
     v.UsesAddressLibrary();
     v.UsesNoStructs();

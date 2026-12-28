@@ -3,8 +3,10 @@
 #include "Children.h"
 #include "Strings.h"
 
+#include <deque>
 #include <fstream>
 #include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -34,6 +36,13 @@ namespace HUA::Homes
             std::vector<RE::FormID>  beds;
             std::vector<RE::FormID>  arrival;
             std::string              missing;
+            bool                     scanOnly = false;
+        };
+
+        struct Scan
+        {
+            RE::FormID                                              cell;
+            std::unordered_map<RE::FormID, std::vector<RE::FormID>> refs;
         };
 
         struct State
@@ -44,7 +53,14 @@ namespace HUA::Homes
             const char* blocked;
         };
 
-        std::vector<Home>                          g_homes;
+        std::deque<Home>                           g_homes;
+        std::unordered_map<RE::FormID, Scan>       g_scanned;
+        std::unordered_set<RE::FormID>             g_hidden;
+        std::shared_mutex                          g_homesLock;
+        constexpr std::uint32_t                    kScanSerial   = 'SCAN';
+        constexpr std::uint32_t                    kHiddenSerial = 'HIDE';
+        constexpr RE::FormID                       kScanTypes[]{ 0x425E, 0x425D, 0x425C, 0xD82E, 0x3F7F, 0x4259, 0x425A, 0x3F30, 0x401B };
+        constexpr RE::FormID                       kHomeMarker   = 0x4259;
         std::unordered_map<RE::FormID, RE::FormID> g_parents;
         RE::TESQuest*                              g_adoption = nullptr;
         RE::TESQuest*                              g_adoptable = nullptr;
@@ -129,9 +145,54 @@ namespace HUA::Homes
             }
         }
 
+        std::vector<RE::FormID> Scanned(RE::FormID a_location, RE::FormID a_type)
+        {
+            std::shared_lock lock(g_homesLock);
+            const auto scan = g_scanned.find(a_location);
+            if (scan == g_scanned.end()) return {};
+            const auto refs = scan->second.refs.find(a_type);
+            return refs != scan->second.refs.end() ? refs->second : std::vector<RE::FormID>{};
+        }
+
+        bool IsScanned(RE::FormID a_location)
+        {
+            std::shared_lock lock(g_homesLock);
+            return g_scanned.contains(a_location);
+        }
+
+        bool IsHidden(RE::FormID a_location)
+        {
+            std::shared_lock lock(g_homesLock);
+            return g_hidden.contains(a_location);
+        }
+
+        std::vector<const Home*> All()
+        {
+            std::shared_lock lock(g_homesLock);
+            std::vector<const Home*> out;
+            for (const auto& home : g_homes) out.push_back(&home);
+            return out;
+        }
+
+        void Append(std::vector<RE::FormID>& a_to, const std::vector<RE::FormID>& a_from)
+        {
+            for (const auto id : a_from) {
+                if (std::ranges::find(a_to, id) == a_to.end()) a_to.push_back(id);
+            }
+        }
+
+        std::vector<RE::FormID> Beds(const Home& a_home)
+        {
+            auto out = a_home.beds;
+            Append(out, Scanned(a_home.location->GetFormID(), kBed));
+            return out;
+        }
+
         RE::TESObjectREFR* Arrival(const Home& a_home)
         {
-            for (const auto id : a_home.arrival) {
+            auto ids = a_home.arrival;
+            for (const auto type : kArrivalTypes) Append(ids, Scanned(a_home.location->GetFormID(), type));
+            for (const auto id : ids) {
                 if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(id); ref && !ref->IsDeleted()) return ref;
             }
             return nullptr;
@@ -179,24 +240,39 @@ namespace HUA::Homes
             return kOurHome;
         }
 
+        bool PlayerOwner(const RE::TESForm* a_owner)
+        {
+            return a_owner && (a_owner->GetFormID() == 0x7 || a_owner->GetFormID() == 0xDB1);
+        }
+
         bool Owned(const Home& a_home)
         {
             const auto* owner = a_home.cell ? a_home.cell->GetOwner() : nullptr;
-            return owner && (owner->GetFormID() == 0x7 || owner->GetFormID() == 0xDB1);
+            return PlayerOwner(owner) || (!owner && a_home.cell && IsScanned(a_home.location->GetFormID()));
+        }
+
+        bool Live(const Home& a_home)
+        {
+            return !a_home.scanOnly || IsScanned(a_home.location->GetFormID());
         }
 
         bool ForSpouse(const Home& a_home)
         {
-            return Owned(a_home) && Built(a_home.location->GetFormID(), "::bAllowSpouse_var") && Arrival(a_home);
+            return Live(a_home) && !IsHidden(a_home.location->GetFormID()) && Owned(a_home) &&
+                   Built(a_home.location->GetFormID(), "::bAllowSpouse_var") && Arrival(a_home);
         }
 
-        State Check(const Home& a_home)
+        State Check(const Home& a_home, bool a_showHidden = false)
         {
-            State state{};
+            State      state{};
+            const auto id      = a_home.location->GetFormID();
+            const bool scanned = IsScanned(id);
             state.owned = Owned(a_home);
-            state.beds  = static_cast<int>(std::ranges::count_if(a_home.beds, [](RE::FormID a_bed) { return Enabled(a_bed); }));
-            state.taken = Children::CountAt(a_home.location->GetFormID());
-            if (!a_home.missing.empty())                    state.blocked = a_home.missing.c_str();
+            state.beds  = static_cast<int>(std::ranges::count_if(Beds(a_home), [](RE::FormID a_bed) { return Enabled(a_bed); }));
+            state.taken = Children::CountAt(id);
+            if (a_home.scanOnly && !scanned)                state.blocked = "not added";
+            else if (!scanned && !a_home.missing.empty())   state.blocked = a_home.missing.c_str();
+            else if (!a_showHidden && IsHidden(id))         state.blocked = "hidden";
             else if (!state.owned)                          state.blocked = "not yours";
             else if (!Built(a_home.location->GetFormID()))  state.blocked = "children's bedroom not built";
             else if (state.beds <= state.taken)             state.blocked = "no free child bed";
@@ -206,6 +282,7 @@ namespace HUA::Homes
 
         const Home* Find(RE::FormID a_location)
         {
+            std::shared_lock lock(g_homesLock);
             const auto it = std::ranges::find_if(g_homes, [&](const Home& h) { return h.location->GetFormID() == a_location; });
             return it != g_homes.end() ? &*it : nullptr;
         }
@@ -215,8 +292,8 @@ namespace HUA::Homes
         {
             std::vector<const Home*> out;
             if (!g_adoption) return out;
-            for (const auto& home : g_homes) {
-                if (a_test(home)) out.push_back(&home);
+            for (const auto* home : All()) {
+                if (a_test(*home)) out.push_back(home);
             }
             std::ranges::sort(out, [](const Home* a, const Home* b) {
                 return _stricmp(a->location->GetFullName(), b->location->GetFullName()) < 0;
@@ -624,9 +701,10 @@ namespace HUA::Homes
         if (!g_adoption) return;
         PointSpouse();
         Refresh();
-        for (const auto& home : g_homes) {
-            const auto state = Check(home);
-            logger::info("Home: {} ({} of {} beds free): {}", home.location->GetFullName(), state.beds - state.taken, home.beds.size(),
+        for (const auto* home : All()) {
+            if (!Live(*home)) continue;
+            const auto state = Check(*home);
+            logger::info("Home: {} ({} of {} beds free): {}", home->location->GetFullName(), state.beds - state.taken, Beds(*home).size(),
                          state.blocked ? state.blocked : "offered");
         }
     }
@@ -660,6 +738,7 @@ namespace HUA::Homes
         for (const auto& ref : location->specialRefs) {
             if (ref.type && ref.type->GetFormID() == type && std::ranges::find(out, ref.refData.refID) == out.end()) out.push_back(ref.refData.refID);
         }
+        Append(out, Scanned(a_location, a_type));
         return out;
     }
 
@@ -749,11 +828,162 @@ namespace HUA::Homes
         return true;
     }
 
+    std::string ScanCell()
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* cell   = player ? player->GetParentCell() : nullptr;
+        if (!g_adoption || !cell) return "Load a game first.";
+        if (!cell->IsInteriorCell()) return "Scan from inside the home.";
+        auto* location = cell->GetLocation();
+        if (!location) return std::format("{} has no location, so it can't be added.", cell->GetFullName());
+        if (auto* owner = cell->GetOwner(); owner && !PlayerOwner(owner)) {
+            return std::format("{} belongs to {}.", location->GetFullName(), owner->GetName());
+        }
+
+        Scan scan{ cell->GetFormID() };
+        const auto add = [&](RE::FormID a_type, RE::FormID a_ref) {
+            auto& list = scan.refs[a_type];
+            if (std::ranges::find(list, a_ref) == list.end()) list.push_back(a_ref);
+        };
+        cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+            if (!a_ref || a_ref->IsDeleted()) return RE::BSContainer::ForEachResult::kContinue;
+            if (auto* extra = a_ref->extraList.GetByType<RE::ExtraLocationRefType>(); extra && extra->locRefType) {
+                for (const auto type : kScanTypes) {
+                    if (extra->locRefType->GetFormID() == Form(type)) add(type, a_ref->GetFormID());
+                }
+            }
+            auto* base      = a_ref->GetBaseObject();
+            auto* furniture = base ? base->As<RE::TESFurniture>() : nullptr;
+            if (furniture && furniture->furnFlags.all(RE::TESFurniture::ActiveMarker::kCanSleep) &&
+                (furniture->GetFormFlags() & RE::TESFurniture::RecordFlags::kChildCanUse)) {
+                add(kBed, a_ref->GetFormID());
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        if (scan.refs[kBed].empty()) return std::format("No child beds in {}.", location->GetFullName());
+
+        const auto id = location->GetFormID();
+        {
+            std::shared_lock lock(g_homesLock);
+            if (const auto old = g_scanned.find(id); old != g_scanned.end()) {
+                for (const auto& [type, refs] : old->second.refs) Append(scan.refs[type], refs);
+            }
+        }
+        const auto* known   = Find(id);
+        const auto  lasting = [](RE::FormID a_ref) {
+            const auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_ref);
+            return ref && !ref->IsDeleted() && (ref->GetFormFlags() & RE::TESForm::RecordFlags::kPersistent);
+        };
+        bool marker = known && std::ranges::any_of(known->arrival, lasting);
+        for (const auto type : kArrivalTypes) {
+            if (const auto it = scan.refs.find(type); it != scan.refs.end()) marker = marker || std::ranges::any_of(it->second, lasting);
+        }
+        if (!marker) {
+            auto* xmarker = RE::TESForm::LookupByID<RE::TESBoundObject>(0x3B);
+            auto  placed  = xmarker ? player->PlaceObjectAtMe(xmarker, true) : nullptr;
+            if (!placed) return std::format("Couldn't place a marker to send children to in {}.", location->GetFullName());
+            add(kHomeMarker, placed->GetFormID());
+        }
+
+        const auto beds = scan.refs[kBed].size();
+        {
+            std::unique_lock lock(g_homesLock);
+            g_scanned[id] = std::move(scan);
+            if (std::ranges::none_of(g_homes, [&](const Home& h) { return h.location == location; })) {
+                Home home{ location, cell };
+                home.scanOnly = true;
+                g_homes.push_back(std::move(home));
+            }
+        }
+        Refresh();
+        logger::info("Added {} ({:08X}, cell {:08X}) with {} child beds{}.", location->GetFullName(), id, cell->GetFormID(), beds,
+                     marker ? "" : " and a new home marker");
+        return std::format("Added {} ({} child {}).", location->GetFullName(), beds, beds == 1 ? "bed" : "beds");
+    }
+
+    std::vector<Row> Rows()
+    {
+        std::vector<Row> out;
+        if (!g_adoption) return out;
+        for (const auto* home : All()) {
+            if (!Live(*home)) continue;
+            const auto id     = home->location->GetFormID();
+            const auto state  = Check(*home, true);
+            const bool usable = !state.blocked || std::string_view(state.blocked) == "no free child bed";
+            if (!usable && state.taken == 0) continue;
+            out.push_back({ id, home->location->GetFullName(), state.beds, state.taken, IsHidden(id) });
+        }
+        std::ranges::sort(out, [](const Row& a, const Row& b) { return _stricmp(a.name.c_str(), b.name.c_str()) < 0; });
+        return out;
+    }
+
+    bool Hide(RE::FormID a_location, bool a_hide)
+    {
+        if (a_hide && Children::CountAt(a_location) > 0) return false;
+        {
+            std::unique_lock lock(g_homesLock);
+            if (a_hide) g_hidden.insert(a_location);
+            else g_hidden.erase(a_location);
+        }
+        Refresh();
+        const auto* location = RE::TESForm::LookupByID<RE::BGSLocation>(a_location);
+        logger::info("{} {}.", location ? location->GetFullName() : "A home", a_hide ? "hidden" : "shown again");
+        return true;
+    }
+
     void Save(SKSE::SerializationInterface* a_out)
     {
+        {
+            std::shared_lock lock(g_homesLock);
+            bool ok = a_out->OpenRecord(kScanSerial, 1) && a_out->WriteRecordData(static_cast<std::uint32_t>(g_scanned.size()));
+            for (const auto& [location, scan] : g_scanned) {
+                ok = ok && a_out->WriteRecordData(location) && a_out->WriteRecordData(scan.cell) &&
+                     a_out->WriteRecordData(static_cast<std::uint32_t>(scan.refs.size()));
+                for (const auto& [type, refs] : scan.refs) {
+                    ok = ok && a_out->WriteRecordData(type) && a_out->WriteRecordData(static_cast<std::uint32_t>(refs.size()));
+                    for (const auto ref : refs) ok = ok && a_out->WriteRecordData(ref);
+                }
+            }
+            ok = ok && a_out->OpenRecord(kHiddenSerial, 1) && a_out->WriteRecordData(static_cast<std::uint32_t>(g_hidden.size()));
+            for (const auto location : g_hidden) ok = ok && a_out->WriteRecordData(location);
+            if (!ok) logger::error("Couldn't save the added and hidden homes.");
+        }
         if (!a_out->WriteRecord(kSerial, 1, g_chosen)) logger::error("Couldn't save the chosen home.");
         if (!a_out->WriteRecord(kSpouseSerial, 1, g_spouseHome)) logger::error("Couldn't save the spouse's home.");
         if (!a_out->WriteRecord(kOrphanSerial, 1, g_orphanHome)) logger::error("Couldn't save the orphanage's home.");
+    }
+
+    static void LoadScanned(SKSE::SerializationInterface* a_in)
+    {
+        std::uint32_t count = 0;
+        if (!a_in->ReadRecordData(count)) return;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            RE::FormID    location = 0;
+            Scan          scan{};
+            std::uint32_t types = 0;
+            if (!a_in->ReadRecordData(location) || !a_in->ReadRecordData(scan.cell) || !a_in->ReadRecordData(types)) return;
+            for (std::uint32_t t = 0; t < types; ++t) {
+                RE::FormID    type = 0;
+                std::uint32_t refs = 0;
+                if (!a_in->ReadRecordData(type) || !a_in->ReadRecordData(refs)) return;
+                for (std::uint32_t r = 0; r < refs; ++r) {
+                    RE::FormID ref = 0;
+                    if (!a_in->ReadRecordData(ref)) return;
+                    if (a_in->ResolveFormID(ref, ref)) scan.refs[type].push_back(ref);
+                }
+            }
+            const bool found = a_in->ResolveFormID(location, location) && a_in->ResolveFormID(scan.cell, scan.cell);
+            auto*      home  = found ? RE::TESForm::LookupByID<RE::BGSLocation>(location) : nullptr;
+            auto*      cell  = found ? RE::TESForm::LookupByID<RE::TESObjectCELL>(scan.cell) : nullptr;
+            if (!home || !cell || scan.refs[kBed].empty()) continue;
+            std::unique_lock lock(g_homesLock);
+            g_scanned[location] = std::move(scan);
+            if (std::ranges::none_of(g_homes, [&](const Home& h) { return h.location == home; })) {
+                Home added{ home, cell };
+                added.scanOnly = true;
+                g_homes.push_back(std::move(added));
+            }
+        }
     }
 
     void Load(SKSE::SerializationInterface* a_in)
@@ -763,6 +993,21 @@ namespace HUA::Homes
             RE::FormID id = 0;
             if (type == Children::kSerial) {
                 Children::Load(a_in, version);
+                continue;
+            }
+            if (type == kScanSerial && version == 1) {
+                LoadScanned(a_in);
+                continue;
+            }
+            if (type == kHiddenSerial && version == 1) {
+                std::uint32_t count = 0;
+                if (!a_in->ReadRecordData(count)) continue;
+                std::unique_lock lock(g_homesLock);
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    RE::FormID location = 0;
+                    if (!a_in->ReadRecordData(location)) break;
+                    if (a_in->ResolveFormID(location, location)) g_hidden.insert(location);
+                }
                 continue;
             }
             if ((type != kSerial && type != kSpouseSerial && type != kOrphanSerial) || version != 1 || a_in->ReadRecordData(id) != sizeof(id)) continue;
@@ -776,6 +1021,11 @@ namespace HUA::Homes
         g_chosen     = 0;
         g_spouseHome = 0;
         g_orphanHome = 0;
+        {
+            std::unique_lock lock(g_homesLock);
+            g_scanned.clear();
+            g_hidden.clear();
+        }
         std::scoped_lock lock(g_lock);
         g_offered.clear();
     }
